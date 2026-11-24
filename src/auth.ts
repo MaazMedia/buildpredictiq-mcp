@@ -72,16 +72,60 @@ export function whoami() {
   };
 }
 
-/** Optional auto sign-in driven by env (BPIQ_EMAIL/BPIQ_PASSWORD). */
+/**
+ * Install a pre-minted JWT (and user hints) as the active session WITHOUT
+ * calling Supabase. Mirrors ADSIQ_BOOTSTRAP_JWT in adsiq-mcp.
+ */
+export function installBootstrapJwt(opts: {
+  jwt: string;
+  userId?: string | null;
+  email?: string | null;
+  expiresAt?: number | null;
+}) {
+  currentSession = {
+    access_token: opts.jwt,
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: opts.expiresAt ?? Math.floor(Date.now() / 1000) + 3600,
+    refresh_token: "",
+    user: {
+      id: opts.userId ?? "bootstrap",
+      email: opts.email ?? undefined,
+      app_metadata: {},
+      user_metadata: {},
+      aud: "authenticated",
+      created_at: new Date().toISOString(),
+    } as unknown as Session["user"],
+  } as unknown as Session;
+}
+
+/**
+ * Optional bootstrap: prefers a pre-minted JWT (BPIQ_BOOTSTRAP_JWT) over
+ * password login (BPIQ_EMAIL / BPIQ_PASSWORD). Either path is best-effort
+ * so tools/list keeps working even when auth is misconfigured.
+ */
 export async function maybeAutoSignIn(): Promise<void> {
+  const bootJwt = process.env.BPIQ_BOOTSTRAP_JWT;
+  const bootEmail = process.env.BPIQ_BOOTSTRAP_EMAIL ?? null;
+  const bootUserId = process.env.BPIQ_BOOTSTRAP_USER_ID ?? null;
+  if (bootJwt) {
+    installBootstrapJwt({ jwt: bootJwt, userId: bootUserId, email: bootEmail });
+    // eslint-disable-next-line no-console
+    console.error(
+      `[buildpredictiq-mcp] bootstrapped session for ${bootEmail ?? "<unknown>"}`,
+    );
+    return;
+  }
   const email = process.env.BPIQ_EMAIL;
   const password = process.env.BPIQ_PASSWORD;
   if (!email || !password) return;
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
   try {
     await signIn(email, password);
+    // eslint-disable-next-line no-console
+    console.error(`[buildpredictiq-mcp] signed in as ${email}`);
   } catch (err) {
     // eslint-disable-next-line no-console
-    console.error("[buildpredict-mcp] auto sign-in failed:", (err as Error).message);
+    console.error("[buildpredictiq-mcp] auto sign-in failed:", (err as Error).message);
   }
 }

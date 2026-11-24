@@ -19,6 +19,7 @@ import {
 } from "./schemas.js";
 import { signIn, signOut, whoami } from "./auth.js";
 import { analyzeRisk } from "./tools/risk.js";
+import { listProjects } from "./tools/projects.js";
 import {
   createCheckoutSession,
   stripeWebhookInfo,
@@ -41,6 +42,16 @@ const TOOLS: Tool[] = [
     name: "whoami",
     description: "Return the current session's user id, email, and expiry (or unauthenticated).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_projects",
+    description:
+      "List the signed-in user's construction project risk analyses (projects) with their risk scores and bands, sorted highest-risk first.",
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number", description: "Max rows (default 25)." } },
+      additionalProperties: false,
+    },
   },
   {
     name: "analyze_risk",
@@ -109,6 +120,10 @@ export function createServer(): Server {
         }
         case "whoami":
           return toContent(whoami());
+        case "list_projects": {
+          const limit = typeof (args as any).limit === "number" ? (args as any).limit : undefined;
+          return toContent(await listProjects(limit));
+        }
         case "analyze_risk": {
           const parsed = AnalyzeRiskInput.parse(args);
           return toContent(await analyzeRisk(parsed));

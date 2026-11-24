@@ -1,11 +1,11 @@
 {
-  "name": "buildpredict-mcp",
+  "name": "@presciaiq/buildpredictiq-mcp",
   "version": "0.1.0",
-  "description": "MCP server for BuildPredict — construction project risk analysis.",
+  "description": "MCP server for BuildPredictIQ — Australian construction project risk analysis.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "buildpredict-mcp": "dist/index.js"
+    "buildpredictiq-mcp": "dist/index.js"
   },
   "scripts": {
     "build": "tsc",
