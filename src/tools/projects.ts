@@ -1,78 +1,103 @@
-// List the signed-in user's construction project risk analyses by reading
-// Supabase REST directly with the session JWT. Reads the shared PresciaIQ
-// Supabase (BuildPredictIQ rows carry Residential/Infrastructure/Healthcare
-// "platform" and risk_score / risk_band in `prediction`).
-import { getAccessToken, getSession } from "../auth.js";
+import { getSession } from "../auth.js";
+import { selectRows } from "../supabaseRest.js";
 
-const SUPABASE_URL = process.env.BPIQ_SUPABASE_URL ?? "";
-const SUPABASE_ANON_KEY = process.env.BPIQ_SUPABASE_ANON_KEY ?? "";
-
-type Row = {
-  id: string;
-  user_id: string;
-  name: string | null;
-  company_name: string | null;
-  platform: string | null;
-  budget: number | null;
-  duration: number | null;
-  status: string | null;
-  prediction: Record<string, unknown> | null;
-  form_data: Record<string, unknown> | null;
-  created_at?: string;
-};
-
-function pickRiskScore(r: Row): number | null {
-  const p = (r.prediction ?? {}) as any;
-  const cands = [p.risk_score, p.riskScore, p.score, p.overall_risk];
-  for (const v of cands) { const n = Number(v); if (Number.isFinite(n)) return n; }
-  return null;
+interface AnalysisRow {
+  id: number | string;
+  project_name: string | null;
+  analysis_type: string | null;
+  created_at: string | null;
+  metadata: Record<string, unknown> | null;
 }
-function band(s: number | null): string {
-  if (s == null) return "unknown";
-  if (s >= 80) return "critical";
-  if (s >= 65) return "high";
-  if (s >= 45) return "medium";
-  return "low";
+
+const COLUMNS = "id,project_name,analysis_type,created_at,metadata";
+
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value : null;
+
+/** Website reports keep details under metadata.params and the report under metadata.raw. */
+function details(row: AnalysisRow) {
+  const meta = row.metadata ?? {};
+  const params = (meta.params && typeof meta.params === "object" ? meta.params : {}) as Record<string, unknown>;
+  return {
+    id: String(row.id),
+    projectName: row.project_name || "Untitled project",
+    location: text(params.location) ?? text(meta.location),
+    projectType: text(params.type) ?? text(meta.projectType),
+    budget: text(params.budget) ?? text(meta.budget),
+    timeline: text(params.timeline) ?? text(meta.timeline),
+    phase: text(params.phase) ?? text(meta.phase),
+    createdAt: row.created_at,
+    report: text(meta.raw) ?? text(meta.reportMarkdown),
+    sources: Array.isArray(meta.sources) ? meta.sources : [],
+  };
+}
+
+/** Risk level per section, read from the report's own "Probability" and "Impact" lines. */
+export function readRisks(report: string) {
+  return report
+    .split(/^##\s+/m)
+    .slice(1)
+    .flatMap((section) => {
+      const title = section.split("\n", 1)[0].replace(/^\d+\.\s*/, "").trim();
+      const probability = /Probability[:*\s]*\[?(\d{1,3})\s*\]?\s*%/i.exec(section)?.[1];
+      if (!probability) return [];
+      return [{
+        risk: title,
+        probability: Number(probability),
+        impact: /Impact[:*\s]*\[?(High|Medium|Low)/i.exec(section)?.[1] ?? null,
+      }];
+    });
+}
+
+function userId(): string {
+  const id = getSession()?.user?.id;
+  if (!id) throw new Error("Not signed in. Call sign_in first.");
+  return id;
 }
 
 export async function listProjects(limit = 25) {
-  const token = getAccessToken();
-  const session = getSession();
-  if (!token) throw new Error("Not signed in. Set BPIQ_BOOTSTRAP_JWT or call sign_in first.");
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error("BPIQ_SUPABASE_URL / BPIQ_SUPABASE_ANON_KEY must be set.");
-
-  const url = new URL(`${SUPABASE_URL}/rest/v1/campaigns`);
-  url.searchParams.set("select", "id,user_id,name,company_name,platform,budget,duration,status,prediction,form_data,created_at");
-  url.searchParams.set("order", "created_at.desc");
-  url.searchParams.set("limit", String(limit));
-  const uid = session?.user?.id;
-  if (uid) url.searchParams.set("user_id", `eq.${uid}`);
-
-  const r = await fetch(url.toString(), {
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, Accept: "application/json" },
+  const rows = await selectRows<AnalysisRow>("analyses", {
+    select: COLUMNS,
+    user_id: `eq.${userId()}`,
+    order: "created_at.desc",
+    limit: String(limit),
   });
-  if (!r.ok) throw new Error(`Supabase REST ${r.status}: ${(await r.text()).slice(0, 500)}`);
-  const rows = (await r.json()) as Row[];
   const projects = rows.map((row) => {
-    const score = pickRiskScore(row);
-    const p = (row.prediction ?? {}) as any;
-    return {
-      id: row.id,
-      projectName: row.name ?? "(unnamed project)",
-      builder: row.company_name,
-      sector: row.platform,
-      budgetAUD: row.budget,
-      durationDays: row.duration,
-      status: row.status,
-      riskScore: score,
-      riskBand: p.risk_band ?? band(score),
-      topDrivers: p.drivers ?? null,
-      note: p.note ?? null,
-      location: (row.form_data as any)?.location ?? null,
-      stage: (row.form_data as any)?.stage ?? null,
-      createdAt: row.created_at ?? null,
-    };
+    const { report, sources: _sources, ...project } = details(row);
+    return { ...project, hasReport: report !== null, risks: report ? readRisks(report) : [] };
   });
-  projects.sort((a, b) => (b.riskScore ?? -1) - (a.riskScore ?? -1));
   return { count: projects.length, projects };
+}
+
+export async function getProject(id: string) {
+  const rows = await selectRows<AnalysisRow>("analyses", {
+    select: COLUMNS,
+    user_id: `eq.${userId()}`,
+    id: `eq.${id}`,
+  });
+  if (rows.length === 0) throw new Error(`No saved analysis ${id} in this account.`);
+  const { report, ...project } = details(rows[0]);
+  return {
+    ...project,
+    risks: report ? readRisks(report) : [],
+    markdown: report ?? "The full report was not stored for this analysis.",
+  };
+}
+
+export async function getUsage() {
+  const rows = await selectRows<{
+    has_access: boolean | null;
+    subscription_type: string | null;
+    uses_remaining: number | null;
+  }>("user_profiles", { select: "has_access,subscription_type,uses_remaining", id: `eq.${userId()}` });
+  const profile = rows[0];
+  const unlimited = profile?.has_access === true && profile.subscription_type === "enterprise";
+  const usesRemaining = profile?.has_access ? (profile.uses_remaining ?? 0) : 0;
+  return {
+    hasAccess: profile?.has_access === true,
+    plan: profile?.subscription_type ?? "none",
+    usesRemaining: unlimited ? null : usesRemaining,
+    unlimited,
+    canAnalyze: unlimited || usesRemaining > 0,
+  };
 }

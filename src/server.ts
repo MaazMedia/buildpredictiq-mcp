@@ -14,12 +14,14 @@ const zodToJsonSchema = (schema: ZodTypeAny): Tool["inputSchema"] =>
 import {
   AnalyzeRiskInput,
   CheckoutInput,
+  ListProjectsInput,
+  ProjectIdInput,
   SignInInput,
   VerifyPaymentInput,
 } from "./schemas.js";
 import { signIn, signOut, whoami } from "./auth.js";
 import { analyzeRisk } from "./tools/risk.js";
-import { listProjects } from "./tools/projects.js";
+import { getProject, getUsage, listProjects } from "./tools/projects.js";
 import {
   createCheckoutSession,
   stripeWebhookInfo,
@@ -44,20 +46,31 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "get_usage",
+    description:
+      "Show the signed-in user's plan and how many analyses are left. Call this before analyze_risk.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
     name: "list_projects",
     description:
-      "List the signed-in user's construction project risk analyses (projects) with their risk scores and bands, sorted highest-risk first.",
-    inputSchema: {
-      type: "object",
-      properties: { limit: { type: "number", description: "Max rows (default 25)." } },
-      additionalProperties: false,
-    },
+      "List the signed-in user's saved construction risk analyses, newest first, with the probability and impact of each risk.",
+    inputSchema: zodToJsonSchema(ListProjectsInput),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "get_project",
+    description: "Get one saved analysis in full, including the report text. Use an id from list_projects.",
+    inputSchema: zodToJsonSchema(ProjectIdInput),
+    annotations: { readOnlyHint: true },
   },
   {
     name: "analyze_risk",
     description:
-      "Run a BuildPredict risk analysis against POST /api/analyze-risk. Returns { markdown, sources }.",
+      "Run a full BuildPredictIQ risk analysis for an Australian construction project. Returns { risks, markdown, sources }. Uses one analysis from the signed-in user's plan, saves the report to their account, and can take a few minutes.",
     inputSchema: zodToJsonSchema(AnalyzeRiskInput),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
   {
     name: "create_checkout_session",
@@ -68,7 +81,7 @@ const TOOLS: Tool[] = [
   {
     name: "verify_payment",
     description:
-      "Verify a Stripe checkout session and grant access via POST /api/verify-payment.",
+      "Check a paid Stripe checkout session that belongs to the signed-in user and turn on the plan it bought. Safe to repeat.",
     inputSchema: zodToJsonSchema(VerifyPaymentInput),
   },
   {
@@ -100,7 +113,7 @@ function toError(err: unknown) {
 
 export function createServer(): Server {
   const server = new Server(
-    { name: "buildpredict-mcp", version: "0.1.0" },
+    { name: "buildpredictiq-mcp", version: "0.2.0" },
     { capabilities: { tools: {} } },
   );
 
@@ -120,10 +133,12 @@ export function createServer(): Server {
         }
         case "whoami":
           return toContent(whoami());
-        case "list_projects": {
-          const limit = typeof (args as any).limit === "number" ? (args as any).limit : undefined;
-          return toContent(await listProjects(limit));
-        }
+        case "get_usage":
+          return toContent(await getUsage());
+        case "list_projects":
+          return toContent(await listProjects(ListProjectsInput.parse(args).limit));
+        case "get_project":
+          return toContent(await getProject(ProjectIdInput.parse(args).id));
         case "analyze_risk": {
           const parsed = AnalyzeRiskInput.parse(args);
           return toContent(await analyzeRisk(parsed));

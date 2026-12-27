@@ -1,29 +1,17 @@
 import { apiFetch, apiBase } from "../api.js";
-import { getSession } from "../auth.js";
+import { requireSignIn } from "../auth.js";
 
 interface CheckoutResponse {
   url: string | null;
   sessionId: string;
 }
 
-/**
- * POST /api/create-checkout-session
- * The server expects { priceId, email, userId } — we derive email/userId from
- * the active Supabase session so callers only pass planId (the Stripe price ID).
- */
+/** POST /api/create-checkout-session. The API takes the buyer from the access token. */
 export async function createCheckoutSession(planId: string): Promise<CheckoutResponse> {
-  const session = getSession();
-  if (!session?.user) {
-    throw new Error("Not signed in. Call sign_in first so we can attach userId/email.");
-  }
-  const body = {
-    priceId: planId,
-    email: session.user.email,
-    userId: session.user.id,
-  };
+  requireSignIn();
   return apiFetch<CheckoutResponse>("/api/create-checkout-session", {
     method: "POST",
-    body,
+    body: { priceId: planId },
   });
 }
 
@@ -37,9 +25,8 @@ interface VerifyPaymentResponse {
 /** POST /api/verify-payment */
 export async function verifyPayment(input: {
   sessionId: string;
-  userId: string;
-  email: string;
 }): Promise<VerifyPaymentResponse> {
+  requireSignIn();
   return apiFetch<VerifyPaymentResponse>("/api/verify-payment", {
     method: "POST",
     body: input,

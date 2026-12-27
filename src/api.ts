@@ -1,9 +1,13 @@
 import { getAccessToken, refreshSession } from "./auth.js";
 
-const DEFAULT_BASE = "https://buildpredict.vercel.app";
+const DEFAULT_BASE = "https://www.buildpredictiq.com.au";
 
 export function apiBase(): string {
-  return (process.env.BPIQ_API_URL ?? DEFAULT_BASE).replace(/\/+$/, "");
+  // Use the www host: buildpredictiq.com.au redirects to it, and fetch drops the
+  // Authorization header when a redirect changes host.
+  return (process.env.BPIQ_API_URL || DEFAULT_BASE)
+    .replace(/\/+$/, "")
+    .replace(/^https?:\/\/buildpredictiq\.com\.au$/i, DEFAULT_BASE);
 }
 
 export interface ApiRequestInit {

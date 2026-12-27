@@ -33,6 +33,10 @@ export function getAccessToken(): string | null {
   return currentSession?.access_token ?? null;
 }
 
+export function requireSignIn(): void {
+  if (!getAccessToken()) throw new Error("Not signed in. Call sign_in with your BuildPredictIQ email and password first.");
+}
+
 export async function signIn(email: string, password: string) {
   const { data, error } = await supabase().auth.signInWithPassword({ email, password });
   if (error) throw error;
