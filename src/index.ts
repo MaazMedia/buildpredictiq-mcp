@@ -9,11 +9,11 @@ async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   // eslint-disable-next-line no-console
-  console.error("[buildpredict-mcp] ready on stdio");
+  console.error("[buildpredictiq-mcp] ready on stdio");
 }
 
 main().catch((err) => {
   // eslint-disable-next-line no-console
-  console.error("[buildpredict-mcp] fatal:", err);
+  console.error("[buildpredictiq-mcp] fatal:", err);
   process.exit(1);
 });

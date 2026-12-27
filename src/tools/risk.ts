@@ -1,4 +1,6 @@
 import { apiFetch } from "../api.js";
+import { requireSignIn } from "../auth.js";
+import { readRisks } from "./projects.js";
 import type { AnalyzeRiskInput } from "../schemas.js";
 import type { z } from "zod";
 
@@ -15,6 +17,7 @@ interface RawAnalyzeResponse {
  * We alias `raw` as `markdown` in the MCP response for clarity.
  */
 export async function analyzeRisk(input: Input) {
+  requireSignIn();
   const body = {
     params: input.project,
     textInput: input.textInput ?? "",
@@ -25,6 +28,7 @@ export async function analyzeRisk(input: Input) {
     body,
   });
   return {
+    risks: readRisks(data.raw),
     markdown: data.raw,
     sources: data.sources ?? [],
   };
